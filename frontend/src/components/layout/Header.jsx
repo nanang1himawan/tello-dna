@@ -31,7 +31,21 @@ export default function Header() {
         refetchInterval: 30000,
     });
 
-    const unreadCount = notifData?.data?.data?.unread_count || 0;
+    const allNotifications = notifData?.data?.data?.notifications || [];
+    const taskAssignedAllowed = localStorage.getItem('notif_task_assigned') !== 'false';
+    const mentionsAllowed = localStorage.getItem('notif_mentions') !== 'false';
+    const commentsAllowed = localStorage.getItem('notif_comments') !== 'false';
+    const dueDateAllowed = localStorage.getItem('notif_due_date') !== 'false';
+
+    const preferredNotifications = allNotifications.filter(n => {
+        if (n.type === 'assign' && !taskAssignedAllowed) return false;
+        if (n.type === 'mention' && !mentionsAllowed) return false;
+        if (n.type === 'comment' && !commentsAllowed) return false;
+        if ((n.type === 'due_soon' || n.type === 'overdue') && !dueDateAllowed) return false;
+        return true;
+    });
+
+    const unreadCount = preferredNotifications.filter(n => !n.is_read).length;
 
     return (
         <header className="glass border-b border-border px-6 py-4 sticky top-0 z-10">

@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { boardsApi, tasksApi, usersApi } from '../lib/api';
+import { boardsApi, tasksApi, usersApi, projectsApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import TaskModal from '../components/TaskModal';
 import BoardSettingsModal from '../components/BoardSettingsModal';
@@ -41,9 +41,7 @@ export default function Board() {
 
     const { data: projectData } = useQuery({
         queryKey: ['project', projectId],
-        queryFn: () => fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/api/projects/show.php?id=${projectId}`, {
-            headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-        }).then(res => res.json()),
+        queryFn: () => projectsApi.getById(projectId).then(res => res.data),
         enabled: !!projectId && !boardId,
     });
 
@@ -136,7 +134,18 @@ export default function Board() {
     }
 
     return (
-        <div className="h-full flex flex-col animate-fadeIn">
+        <div 
+            className={cn(
+                "h-full flex flex-col animate-fadeIn transition-all duration-300",
+                board?.background_value && "p-6 rounded-2xl"
+            )}
+            style={board?.background_value ? {
+                backgroundImage: board.background_type === 'color' ? board.background_value : `linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.35)), url(${board.background_value})`,
+                background: board.background_type === 'color' ? board.background_value : undefined,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+            } : {}}
+        >
             <div className="flex items-center justify-between gap-4 mb-6">
                 <div className="flex items-center gap-4">
                     <Link to="/projects" className="p-2 hover:bg-surface rounded-lg transition-colors text-text-muted hover:text-white">

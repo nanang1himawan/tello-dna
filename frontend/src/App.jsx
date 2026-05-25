@@ -16,6 +16,7 @@ import Workload from './pages/Workload';
 import Reports from './pages/Reports';
 import Timeline from './pages/Timeline';
 import TableView from './pages/TableView';
+import Settings from './pages/Settings';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -78,7 +79,7 @@ function App() {
               <Route path="/calendar" element={<Calendar />} />
               <Route path="/workload" element={<Workload />} />
               <Route path="/reports" element={<Reports />} />
-              <Route path="/settings" element={<ComingSoon title="Settings" />} />
+              <Route path="/settings" element={<Settings />} />
             </Route>
 
             {/* Default Redirect - role based */}

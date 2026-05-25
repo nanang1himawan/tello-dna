@@ -81,8 +81,16 @@ export function getTimeAgo(date) {
 export function formatMarkdown(text) {
     if (!text) return '';
 
+    // Escape HTML to prevent XSS (Cross-Site Scripting)
+    const escaped = text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+
     // Convert markdown to HTML
-    let formatted = text
+    let formatted = escaped
         // @Mentions: @[Username] bracket-delimited format
         .replace(/@\[([^\]]+)\]/g,
             '<span class="mention-badge" style="background:rgba(99,102,241,0.2);color:#818cf8;padding:1px 6px;border-radius:4px;font-weight:500;font-size:0.85em;white-space:nowrap;">@$1</span>')

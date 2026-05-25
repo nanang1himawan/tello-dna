@@ -56,8 +56,11 @@ export default function BoardSettingsModal({ board, onClose }) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={onClose}>
-            <div className="glass rounded-2xl w-full max-w-2xl animate-fadeIn max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div 
+            onClick={(e) => e.target === e.currentTarget && onClose()}
+            className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+        >
+            <div className="glass rounded-2xl w-full max-w-2xl animate-fadeIn max-h-[90vh] flex flex-col">
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b border-border">
                     <h2 className="text-lg font-bold text-white flex items-center gap-2">

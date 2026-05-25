@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { tasksApi, projectsApi } from '../lib/api';
+import { tasksApi } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import {
     ArrowLeft,
@@ -418,7 +418,10 @@ function SprintModal({ projectId, onClose }) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div 
+            onClick={(e) => e.target === e.currentTarget && onClose()}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        >
             <div className="glass rounded-2xl w-full max-w-md animate-fadeIn">
                 <div className="flex items-center justify-between p-6 border-b border-border">
                     <h2 className="text-lg font-bold text-white">Buat Sprint Baru</h2>

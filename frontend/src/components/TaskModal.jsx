@@ -1,44 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { tasksApi, usersApi, commentsApi, attachmentsApi, labelsApi } from '../lib/api';
+import { X, User, Calendar, AlignLeft, Download } from 'lucide-react';
 import ConfirmModal from './ConfirmModal';
-import { WatchButton } from './MembersDropdown';
-import VoteButton from './VoteButton';
-import LabelsManager, { LabelsDisplay } from './LabelsManager';
 import ActivityLog from './ActivityLog';
-import TaskDependencies from './TaskDependencies';
-import MentionTextarea from './MentionTextarea';
-import {
-    X,
-    User,
-    Calendar,
-    Check,
-    Trash2,
-    Plus,
-    MessageSquare,
-    CheckSquare,
-    Loader2,
-    MoreHorizontal,
-    ChevronDown,
-    ChevronRight,
-    Send,
-    AlignLeft,
-    Paperclip,
-    FileText,
-    Image,
-    Download,
-    Bold,
-    Italic,
-    Link,
-    List,
-    Edit3,
-    Tag,
-    History,
-    Link2
-} from 'lucide-react';
-import { cn, formatDate, getInitials, getSeverityColor, formatDateTime, getTimeAgo, formatMarkdown } from '../lib/utils';
-
-const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/api`;
+import { useTaskModal } from '../hooks/useTaskModal';
+import TaskSidebar from './task/TaskSidebar';
+import TaskChecklists from './task/TaskChecklists';
+import TaskComments from './task/TaskComments';
+import TaskAttachments from './task/TaskAttachments';
+import { cn, formatDate, getInitials, getSeverityColor } from '../lib/utils';
 
 const typeConfig = {
     epic: { emoji: '⚡', color: 'bg-purple-500/20 text-purple-400 border-purple-500/50', label: 'Epic' },
@@ -48,417 +16,99 @@ const typeConfig = {
 };
 
 export default function TaskModal({ task, columnId, boardId, currentUser, onClose }) {
-    const queryClient = useQueryClient();
-    const [activeSection, setActiveSection] = useState('main');
-    const [isEditing, setIsEditing] = useState(!task);
-    const [formData, setFormData] = useState({
-        title: task?.title || '',
-        description: task?.description || '',
-        type: task?.type || 'task',
-        severity: task?.severity || 'minor',
-        start_date: task?.start_date || '',
-        due_date: task?.due_date || '',
-        assignee_id: task?.assignee_id || '',
-        column_id: columnId,
-    });
-    const [error, setError] = useState('');
-    const [newComment, setNewComment] = useState('');
-    const [newChecklistTitle, setNewChecklistTitle] = useState('');
-    const [showAddChecklist, setShowAddChecklist] = useState(false);
-    const [newItemContent, setNewItemContent] = useState({});
-    const [isUploading, setIsUploading] = useState(false);
-    const [previewImage, setPreviewImage] = useState(null);
-    const [activeTab, setActiveTab] = useState('details');
-    const [editingCommentId, setEditingCommentId] = useState(null);
-    const [editCommentContent, setEditCommentContent] = useState('');
-    const [editCommentAttachment, setEditCommentAttachment] = useState(null);
-    const [editCommentExistingAttachment, setEditCommentExistingAttachment] = useState(null);
-    const [commentAttachment, setCommentAttachment] = useState(null);
-    const [isUploadingComment, setIsUploadingComment] = useState(false);
-    const [deleteConfirm, setDeleteConfirm] = useState({ show: false, type: null, id: null, title: '' });
-    const [showLabels, setShowLabels] = useState(false);
-    const [showDependencies, setShowDependencies] = useState(false);
-    const fileInputRef = useRef(null);
-    const commentFileRef = useRef(null);
-    const editCommentFileRef = useRef(null);
-    const commentTextRef = useRef(null);
-    const editCommentTextRef = useRef(null);
-
-    // Rich text formatting helper
-    const insertFormat = (prefix, suffix = '') => {
-        const textarea = commentTextRef.current;
-        if (!textarea) return;
-
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        const text = newComment;
-        const selectedText = text.substring(start, end);
-
-        const newText = text.substring(0, start) + prefix + selectedText + suffix + text.substring(end);
-        setNewComment(newText);
-
-        // Restore focus and cursor position
-        setTimeout(() => {
-            textarea.focus();
-            textarea.setSelectionRange(start + prefix.length, end + prefix.length);
-        }, 0);
-    };
-
-    // Rich text formatting for edit mode
-    const insertEditFormat = (prefix, suffix = '') => {
-        const textarea = editCommentTextRef.current;
-        if (!textarea) return;
-
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        const text = editCommentContent;
-        const selectedText = text.substring(start, end);
-
-        const newText = text.substring(0, start) + prefix + selectedText + suffix + text.substring(end);
-        setEditCommentContent(newText);
-
-        setTimeout(() => {
-            textarea.focus();
-            textarea.setSelectionRange(start + prefix.length, end + prefix.length);
-        }, 0);
-    };
-
-    // Handle comment update with attachment
-    const handleUpdateComment = async (commentId) => {
-        if (!editCommentContent.trim() && !editCommentAttachment && !editCommentExistingAttachment) return;
-
-        setIsUploadingComment(true);
-        try {
-            let attachmentName = editCommentExistingAttachment?.name || null;
-            let attachmentPath = editCommentExistingAttachment?.path || null;
-
-            // Upload new attachment if exists
-            if (editCommentAttachment) {
-                const formData = new FormData();
-                formData.append('file', editCommentAttachment);
-                formData.append('task_id', task.id);
-
-                const uploadRes = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/api/attachments/upload.php`, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${localStorage.getItem('access_token')}`
-                    },
-                    body: formData
-                });
-
-                const uploadData = await uploadRes.json();
-                if (uploadRes.ok && uploadData.data) {
-                    attachmentName = uploadData.data.original_name || editCommentAttachment.name;
-                    attachmentPath = uploadData.data.file_path;
-                }
-            }
-
-            // Update comment
-            updateCommentMutation.mutate({
-                id: commentId,
-                content: editCommentContent || '📎 Attachment',
-                attachment_name: attachmentName,
-                attachment_path: attachmentPath
-            });
-        } catch (err) {
-            console.error('Failed to update comment:', err);
-        } finally {
-            setIsUploadingComment(false);
-        }
-    };
-
-    // Handle comment submission with attachment
-    const handleSubmitComment = async () => {
-        if (!newComment.trim() && !commentAttachment) return;
-
-        setIsUploadingComment(true);
-        try {
-            let attachmentName = null;
-            let attachmentPath = null;
-
-            // Upload attachment first if exists
-            if (commentAttachment) {
-                const formData = new FormData();
-                formData.append('file', commentAttachment);
-                formData.append('task_id', task.id);
-
-                const uploadRes = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/api/attachments/upload.php`, {
-                    method: 'POST',
-                    headers: {
-                        'Authorization': `Bearer ${localStorage.getItem('access_token')}`
-                    },
-                    body: formData
-                });
-
-                const uploadData = await uploadRes.json();
-                console.log('Upload response:', uploadData);
-
-                if (uploadRes.ok && uploadData.data) {
-                    // Match field names from upload.php response
-                    attachmentName = uploadData.data.original_name || commentAttachment.name;
-                    attachmentPath = uploadData.data.file_path;
-                    console.log('Attachment saved:', { attachmentName, attachmentPath });
-                } else {
-                    console.error('Upload failed:', uploadData);
-                }
-            }
-
-            // Create comment
-            const commentData = {
-                task_id: task.id,
-                content: newComment || '📎 Attachment',
-                attachment_name: attachmentName,
-                attachment_path: attachmentPath
-            };
-            console.log('Creating comment with:', commentData);
-
-            await commentsApi.create(commentData);
-
-            setNewComment('');
-            setCommentAttachment(null);
-            refetchComments();
-        } catch (err) {
-            console.error('Failed to submit comment:', err);
-        } finally {
-            setIsUploadingComment(false);
-        }
-    };
-
-    const canEdit = !task ||
-        currentUser?.role === 'admin' ||
-        currentUser?.role === 'manager' ||
-        task?.created_by == currentUser?.id ||
-        task?.assignee_id == currentUser?.id;
-
-    // Fetch users (using basic list that doesn't require admin permission)
-    const { data: usersData } = useQuery({
-        queryKey: ['users-basic'],
-        queryFn: () => usersApi.getBasicList(),
-    });
-    const users = usersData?.data?.data?.users || [];
-
-    // Fetch checklists
-    const { data: checklistsData, refetch: refetchChecklists } = useQuery({
-        queryKey: ['checklists', task?.id],
-        queryFn: () => fetch(`${API_BASE}/checklists/index.php?task_id=${task.id}`, {
-            headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-        }).then(res => res.json()),
-        enabled: !!task?.id,
-    });
-    const checklists = checklistsData?.data || [];
-
-    // Fetch comments
-    const { data: commentsData, refetch: refetchComments } = useQuery({
-        queryKey: ['comments', task?.id],
-        queryFn: () => commentsApi.getByTask(task.id),
-        enabled: !!task?.id,
-    });
-    const comments = commentsData?.data?.data || [];
-
-    // Fetch attachments
-    const { data: attachmentsData, refetch: refetchAttachments } = useQuery({
-        queryKey: ['attachments', task?.id],
-        queryFn: () => attachmentsApi.getByTask(task.id),
-        enabled: !!task?.id,
-    });
-    const attachments = attachmentsData?.data?.data || [];
-
-    // Calculate total checklist progress
-    const totalItems = checklists.reduce((acc, cl) => acc + (cl.total_items || 0), 0);
-    const completedItems = checklists.reduce((acc, cl) => acc + (cl.completed_items || 0), 0);
-    const checklistProgress = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
-
-    // Mutations
-    const createTaskMutation = useMutation({
-        mutationFn: (data) => tasksApi.create(data),
-        onSuccess: () => {
-            queryClient.invalidateQueries(['board', boardId]);
-            onClose();
-        },
-        onError: (err) => setError(err.response?.data?.message || 'Gagal membuat task'),
-    });
-
-    const updateTaskMutation = useMutation({
-        mutationFn: (data) => tasksApi.update(task.id, data),
-        onSuccess: () => {
-            queryClient.invalidateQueries(['board', boardId]);
-            setIsEditing(false);
-        },
-        onError: (err) => setError(err.response?.data?.message || 'Gagal update task'),
-    });
-
-    const deleteTaskMutation = useMutation({
-        mutationFn: () => tasksApi.delete(task.id),
-        onSuccess: () => {
-            queryClient.invalidateQueries(['board', boardId]);
-            onClose();
-        },
-    });
-
-    const addCommentMutation = useMutation({
-        mutationFn: () => commentsApi.create({ task_id: task.id, content: newComment }),
-        onSuccess: () => {
-            setNewComment('');
-            setCommentAttachment(null);
-            refetchComments();
-        },
-    });
-
-    const updateCommentMutation = useMutation({
-        mutationFn: ({ id, content, attachment_name, attachment_path }) => commentsApi.update(id, { content, attachment_name, attachment_path }),
-        onSuccess: () => {
-            setEditingCommentId(null);
-            setEditCommentContent('');
-            setEditCommentAttachment(null);
-            setEditCommentExistingAttachment(null);
-            refetchComments();
-        },
-    });
-
-    const deleteCommentMutation = useMutation({
-        mutationFn: (id) => commentsApi.delete(id),
-        onSuccess: () => refetchComments(),
-    });
-
-    const createChecklistMutation = useMutation({
-        mutationFn: (title) => fetch(`${API_BASE}/checklists/create.php`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ task_id: task.id, title })
-        }),
-        onSuccess: () => {
-            setNewChecklistTitle('');
-            setShowAddChecklist(false);
-            refetchChecklists();
-        },
-    });
-
-    const deleteChecklistMutation = useMutation({
-        mutationFn: (checklistId) => fetch(`${API_BASE}/checklists/delete.php?id=${checklistId}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-        }),
-        onSuccess: () => refetchChecklists(),
-    });
-
-    const addItemMutation = useMutation({
-        mutationFn: ({ checklistId, content }) => fetch(`${API_BASE}/checklists/add-item.php`, {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ checklist_id: checklistId, content })
-        }),
-        onSuccess: () => refetchChecklists(),
-    });
-
-    const toggleItemMutation = useMutation({
-        mutationFn: async (itemId) => {
-            const res = await fetch(`${API_BASE}/checklists/toggle-item.php?id=${itemId}`, {
-                method: 'PUT',
-                headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-            });
-            return res.json();
-        },
-        onSuccess: () => {
-            refetchChecklists();
-            queryClient.invalidateQueries(['board', boardId]);
-        },
-    });
-
-    const deleteItemMutation = useMutation({
-        mutationFn: (itemId) => fetch(`${API_BASE}/checklists/delete-item.php?id=${itemId}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-        }),
-        onSuccess: () => refetchChecklists(),
-    });
-
-    // Update checklist title mutation
-    const updateChecklistMutation = useMutation({
-        mutationFn: ({ checklistId, title }) => fetch(`${API_BASE}/checklists/update.php?id=${checklistId}`, {
-            method: 'PUT',
-            headers: {
-                Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ title })
-        }),
-        onSuccess: () => refetchChecklists(),
-    });
-
-    // Update checklist item mutation
-    const updateItemMutation = useMutation({
-        mutationFn: ({ itemId, content, progress }) => fetch(`${API_BASE}/checklists/update-item.php?id=${itemId}`, {
-            method: 'PUT',
-            headers: {
-                Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ content, progress })
-        }),
-        onSuccess: () => {
-            refetchChecklists();
-            queryClient.invalidateQueries(['board', boardId]);
-        },
-    });
-
-    // Attachment mutations
-    const uploadAttachmentMutation = useMutation({
-        mutationFn: (file) => attachmentsApi.upload(task.id, file),
-        onSuccess: () => {
-            refetchAttachments();
-            setIsUploading(false);
-        },
-        onError: (err) => {
-            setError(err.response?.data?.message || 'Gagal upload file');
-            setIsUploading(false);
-        },
-    });
-
-    const deleteAttachmentMutation = useMutation({
-        mutationFn: (id) => attachmentsApi.delete(id),
-        onSuccess: () => refetchAttachments(),
-    });
-
-    const handleFileUpload = (e) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            setIsUploading(true);
-            uploadAttachmentMutation.mutate(file);
-        }
-        e.target.value = '';
-    };
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!formData.title.trim()) {
-            setError('Judul task wajib diisi');
-            return;
-        }
-        if (task) {
-            updateTaskMutation.mutate(formData);
-        } else {
-            createTaskMutation.mutate(formData);
-        }
-    };
-
-    const handleAddItem = (checklistId) => {
-        const content = newItemContent[checklistId]?.trim();
-        if (!content) return;
-        addItemMutation.mutate({ checklistId, content });
-        setNewItemContent({ ...newItemContent, [checklistId]: '' });
-    };
+    const {
+        isEditing,
+        setIsEditing,
+        formData,
+        setFormData,
+        error,
+        newComment,
+        setNewComment,
+        newChecklistTitle,
+        setNewChecklistTitle,
+        showAddChecklist,
+        setShowAddChecklist,
+        newItemContent,
+        setNewItemContent,
+        isUploading,
+        previewImage,
+        setPreviewImage,
+        activeTab,
+        setActiveTab,
+        editingCommentId,
+        setEditingCommentId,
+        editCommentContent,
+        setEditCommentContent,
+        editCommentAttachment,
+        setEditCommentAttachment,
+        editCommentExistingAttachment,
+        setEditCommentExistingAttachment,
+        commentAttachment,
+        setCommentAttachment,
+        isUploadingComment,
+        deleteConfirm,
+        setDeleteConfirm,
+        showLabels,
+        setShowLabels,
+        showDependencies,
+        setShowDependencies,
+        fileInputRef,
+        commentFileRef,
+        editCommentFileRef,
+        commentTextRef,
+        editCommentTextRef,
+        localChecklists,
+        assigneeRef,
+        dueDateRef,
+        handleAddLocalChecklist,
+        handleAddLocalItem,
+        handleToggleLocalItem,
+        handleDeleteLocalItem,
+        handleDeleteLocalChecklist,
+        handleUpdateLocalChecklist,
+        handleUpdateLocalItem,
+        insertFormat,
+        insertEditFormat,
+        handleUpdateComment,
+        handleSubmitComment,
+        canEdit,
+        users,
+        checklists,
+        comments,
+        attachments,
+        totalItems,
+        completedItems,
+        checklistProgress,
+        createTaskMutation,
+        updateTaskMutation,
+        deleteTaskMutation,
+        deleteCommentMutation,
+        createChecklistMutation,
+        deleteChecklistMutation,
+        addItemMutation,
+        toggleItemMutation,
+        deleteItemMutation,
+        updateChecklistMutation,
+        updateItemMutation,
+        deleteAttachmentMutation,
+        handleFileUpload,
+        handleSubmit,
+    } = useTaskModal({ task, columnId, boardId, currentUser, onClose });
 
     const type = typeConfig[formData.type] || typeConfig.task;
     const assignee = users.find(u => u.id == formData.assignee_id);
 
+    const handleBackdropClick = (e) => {
+        if (e.target === e.currentTarget) {
+            onClose();
+        }
+    };
+
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-start justify-center z-50 p-4 pt-16 overflow-y-auto">
+        <div 
+            onClick={handleBackdropClick} 
+            className="fixed inset-0 bg-black/70 flex items-start justify-center content-center align-items-center z-50 p-4 pt-16 overflow-y-auto"
+        >
             <div className="glass rounded-2xl w-full max-w-3xl animate-fadeIn mb-8">
                 {/* Header */}
                 <div className="flex items-start justify-between p-6 border-b border-border">
@@ -472,8 +122,8 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                     type="text"
                                     value={formData.title}
                                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                                    placeholder="Judul Task"
-                                    className="w-full text-xl font-bold bg-transparent border-b border-border text-white focus:outline-none focus:border-primary pb-1"
+                                    placeholder="Masukkan Judul Task Baru..."
+                                    className="w-full text-lg font-bold bg-surface border border-border/80 hover:border-primary/50 focus:border-primary text-white rounded-xl px-4 py-2.5 focus:outline-none transition-all shadow-inner placeholder:text-text-muted/60"
                                     autoFocus
                                 />
                             ) : (
@@ -520,7 +170,6 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                     : "text-text-muted border-transparent hover:text-white"
                             )}
                         >
-                            <MessageSquare className="w-4 h-4" />
                             Comments ({comments.length})
                         </button>
                         <button
@@ -532,7 +181,6 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                     : "text-text-muted border-transparent hover:text-white"
                             )}
                         >
-                            <History className="w-4 h-4" />
                             Activity
                         </button>
                     </div>
@@ -552,6 +200,7 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                         <p className="text-xs text-text-muted mb-2">ASSIGNEE</p>
                                         {isEditing ? (
                                             <select
+                                                ref={assigneeRef}
                                                 value={formData.assignee_id}
                                                 onChange={(e) => setFormData({ ...formData, assignee_id: e.target.value })}
                                                 className="px-3 py-2 bg-surface border border-border rounded-lg text-white text-sm"
@@ -590,20 +239,21 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                     <div>
                                         <p className="text-xs text-text-muted mb-2">TYPE</p>
                                         {isEditing ? (
-                                            <div className="flex gap-1">
+                                            <div className="flex flex-wrap gap-2">
                                                 {Object.entries(typeConfig).map(([key, cfg]) => (
                                                     <button
                                                         key={key}
                                                         type="button"
                                                         onClick={() => setFormData({ ...formData, type: key })}
                                                         className={cn(
-                                                            "px-2 py-1 rounded text-xs font-medium border transition-all",
+                                                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                                                             formData.type === key
-                                                                ? cfg.color + " ring-1 ring-offset-1 ring-offset-background"
-                                                                : "bg-surface border-border text-text-muted hover:border-primary/50"
+                                                                ? cfg.color + " border-transparent ring-2 ring-primary/30"
+                                                                : "bg-surface border-border text-text-muted hover:text-white hover:border-primary/50"
                                                         )}
                                                     >
-                                                        {cfg.emoji}
+                                                        <span>{cfg.emoji}</span>
+                                                        <span>{cfg.label}</span>
                                                     </button>
                                                 ))}
                                             </div>
@@ -663,6 +313,7 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                             <p className="text-xs text-text-muted mb-2">DUE DATE</p>
                                             {isEditing ? (
                                                 <input
+                                                    ref={dueDateRef}
                                                     type="date"
                                                     value={formData.due_date}
                                                     onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
@@ -706,469 +357,76 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                                 </div>
 
                                 {/* Checklists */}
-                                {task && (
-                                    <div className="space-y-4">
-                                        {checklists.map((checklist) => (
-                                            <ChecklistSection
-                                                key={checklist.id}
-                                                checklist={checklist}
-                                                onToggleItem={(itemId) => toggleItemMutation.mutate(itemId)}
-                                                onDeleteItem={(itemId) => deleteItemMutation.mutate(itemId)}
-                                                onDeleteChecklist={() => deleteChecklistMutation.mutate(checklist.id)}
-                                                onAddItem={(content) => addItemMutation.mutate({ checklistId: checklist.id, content })}
-                                                onUpdateChecklist={(title) => updateChecklistMutation.mutate({ checklistId: checklist.id, title })}
-                                                onUpdateItem={(itemId, data) => updateItemMutation.mutate({ itemId, ...data })}
-                                                newItemContent={newItemContent[checklist.id] || ''}
-                                                setNewItemContent={(val) => setNewItemContent({ ...newItemContent, [checklist.id]: val })}
-                                            />
-                                        ))}
-
-                                        {showAddChecklist ? (
-                                            <div className="bg-surface/50 rounded-xl p-4">
-                                                <input
-                                                    type="text"
-                                                    value={newChecklistTitle}
-                                                    onChange={(e) => setNewChecklistTitle(e.target.value)}
-                                                    placeholder="Nama checklist..."
-                                                    className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-white text-sm focus:outline-none focus:border-primary mb-3"
-                                                    autoFocus
-                                                />
-                                                <div className="flex gap-2">
-                                                    <button
-                                                        onClick={() => newChecklistTitle.trim() && createChecklistMutation.mutate(newChecklistTitle)}
-                                                        disabled={createChecklistMutation.isPending}
-                                                        className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-                                                    >
-                                                        Tambah
-                                                    </button>
-                                                    <button
-                                                        onClick={() => { setShowAddChecklist(false); setNewChecklistTitle(''); }}
-                                                        className="px-4 py-2 text-text-muted hover:text-white text-sm"
-                                                    >
-                                                        Batal
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <button
-                                                onClick={() => setShowAddChecklist(true)}
-                                                className="flex items-center gap-2 text-text-muted hover:text-white text-sm py-2"
-                                            >
-                                                <CheckSquare className="w-4 h-4" />
-                                                Tambah Checklist
-                                            </button>
-                                        )}
-                                    </div>
-                                )}
+                                <TaskChecklists
+                                    task={task}
+                                    checklists={checklists}
+                                    localChecklists={localChecklists}
+                                    showAddChecklist={showAddChecklist}
+                                    setShowAddChecklist={setShowAddChecklist}
+                                    newChecklistTitle={newChecklistTitle}
+                                    setNewChecklistTitle={setNewChecklistTitle}
+                                    newItemContent={newItemContent}
+                                    setNewItemContent={setNewItemContent}
+                                    toggleItemMutation={toggleItemMutation}
+                                    handleToggleLocalItem={handleToggleLocalItem}
+                                    deleteItemMutation={deleteItemMutation}
+                                    handleDeleteLocalItem={handleDeleteLocalItem}
+                                    deleteChecklistMutation={deleteChecklistMutation}
+                                    handleDeleteLocalChecklist={handleDeleteLocalChecklist}
+                                    addItemMutation={addItemMutation}
+                                    handleAddLocalItem={handleAddLocalItem}
+                                    updateChecklistMutation={updateChecklistMutation}
+                                    handleUpdateLocalChecklist={handleUpdateLocalChecklist}
+                                    updateItemMutation={updateItemMutation}
+                                    handleUpdateLocalItem={handleUpdateLocalItem}
+                                    createChecklistMutation={createChecklistMutation}
+                                    handleAddLocalChecklist={handleAddLocalChecklist}
+                                />
 
                                 {/* Attachments */}
-                                {task && (
-                                    <div>
-                                        <div className="flex items-center gap-2 mb-4">
-                                            <Paperclip className="w-4 h-4 text-text-muted" />
-                                            <p className="text-xs text-text-muted font-medium">ATTACHMENTS</p>
-                                        </div>
-                                        <input
-                                            ref={fileInputRef}
-                                            type="file"
-                                            onChange={handleFileUpload}
-                                            className="hidden"
-                                            accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
-                                        />
-
-                                        {attachments.length > 0 && (
-                                            <div className="space-y-4 mb-4">
-                                                {attachments.map((attachment) => {
-                                                    const isImage = attachment.file_type?.startsWith('image/') || attachment.mime_type?.startsWith('image/');
-                                                    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend';
-                                                    const fileUrl = `${API_URL}/${attachment.file_path}`;
-                                                    const timeAgo = getTimeAgo(attachment.created_at);
-
-                                                    return (
-                                                        <div key={attachment.id} className="flex gap-4">
-                                                            {/* Thumbnail */}
-                                                            {isImage ? (
-                                                                <button
-                                                                    onClick={() => setPreviewImage({ url: fileUrl, name: attachment.original_name || attachment.filename })}
-                                                                    className="w-28 h-20 rounded-lg bg-surface overflow-hidden flex-shrink-0 hover:opacity-80 transition-opacity"
-                                                                >
-                                                                    <img
-                                                                        src={fileUrl}
-                                                                        alt={attachment.original_name || attachment.filename}
-                                                                        className="w-full h-full object-cover"
-                                                                    />
-                                                                </button>
-                                                            ) : (
-                                                                <div className="w-28 h-20 rounded-lg bg-surface flex items-center justify-center flex-shrink-0">
-                                                                    <FileText className="w-8 h-8 text-text-muted" />
-                                                                </div>
-                                                            )}
-
-                                                            {/* Info & Actions */}
-                                                            <div className="flex-1 min-w-0 py-1">
-                                                                <div className="flex items-center gap-1 mb-1">
-                                                                    <a
-                                                                        href={fileUrl}
-                                                                        target="_blank"
-                                                                        rel="noopener noreferrer"
-                                                                        className="text-sm font-medium text-white hover:underline truncate"
-                                                                    >
-                                                                        {attachment.original_name || attachment.filename}
-                                                                    </a>
-                                                                    <span className="text-text-muted">↗</span>
-                                                                </div>
-                                                                <p className="text-xs text-text-muted mb-2">
-                                                                    {timeAgo}
-                                                                    {attachment.file_size && ` • ${(attachment.file_size / 1024).toFixed(1)} KB`}
-                                                                </p>
-                                                                <div className="flex items-center gap-3 text-xs">
-                                                                    <a
-                                                                        href={fileUrl}
-                                                                        download
-                                                                        className="text-text-muted hover:text-white hover:underline"
-                                                                    >
-                                                                        Download
-                                                                    </a>
-                                                                    {canEdit && (
-                                                                        <button
-                                                                            onClick={() => {
-                                                                                if (confirm('Hapus attachment ini?')) {
-                                                                                    deleteAttachmentMutation.mutate(attachment.id);
-                                                                                }
-                                                                            }}
-                                                                            className="text-text-muted hover:text-red-400 hover:underline"
-                                                                        >
-                                                                            Delete
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-
-                                        {/* Add Attachment Button */}
-                                        <button
-                                            onClick={() => fileInputRef.current?.click()}
-                                            disabled={isUploading}
-                                            className="flex items-center gap-2 px-4 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors disabled:opacity-50"
-                                        >
-                                            {isUploading ? (
-                                                <Loader2 className="w-4 h-4 animate-spin" />
-                                            ) : (
-                                                <Plus className="w-4 h-4" />
-                                            )}
-                                            Add an attachment
-                                        </button>
-                                    </div>
-                                )}
+                                <TaskAttachments
+                                    task={task}
+                                    attachments={attachments}
+                                    fileInputRef={fileInputRef}
+                                    handleFileUpload={handleFileUpload}
+                                    setPreviewImage={setPreviewImage}
+                                    canEdit={canEdit}
+                                    deleteAttachmentMutation={deleteAttachmentMutation}
+                                    isUploading={isUploading}
+                                />
                             </>
                         )}
 
                         {/* Comments Tab Content */}
                         {activeTab === 'comments' && task && (
-                            <div className="space-y-4">
-                                {/* Add Comment */}
-                                <div className="flex gap-3">
-                                    <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-medium flex-shrink-0">
-                                        {getInitials(currentUser?.name || 'U')}
-                                    </div>
-                                    <div className="flex-1">
-                                        {/* Rich Text Toolbar */}
-                                        <div className="flex items-center gap-1 mb-2 p-2 bg-surface/50 rounded-lg border border-border">
-                                            <button
-                                                onClick={() => insertFormat('**', '**')}
-                                                className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                title="Bold"
-                                            >
-                                                <Bold className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => insertFormat('_', '_')}
-                                                className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                title="Italic"
-                                            >
-                                                <Italic className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => insertFormat('[', '](url)')}
-                                                className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                title="Link"
-                                            >
-                                                <Link className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => insertFormat('\n- ', '')}
-                                                className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                title="List"
-                                            >
-                                                <List className="w-4 h-4" />
-                                            </button>
-                                            <div className="ml-auto flex items-center gap-2">
-                                                <input
-                                                    type="file"
-                                                    ref={commentFileRef}
-                                                    onChange={(e) => {
-                                                        const file = e.target.files?.[0];
-                                                        if (file) setCommentAttachment(file);
-                                                    }}
-                                                    className="hidden"
-                                                />
-                                                <button
-                                                    onClick={() => commentFileRef.current?.click()}
-                                                    className="flex items-center gap-1 px-2 py-1 text-xs text-primary hover:bg-primary/10 rounded transition-colors"
-                                                >
-                                                    <Paperclip className="w-3 h-3" />
-                                                    Attach
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <MentionTextarea
-                                            ref={commentTextRef}
-                                            value={newComment}
-                                            onChange={(val) => setNewComment(val)}
-                                            users={users}
-                                            placeholder="Write a comment... (use @mention, **bold**, _italic_)"
-                                            rows={3}
-                                            className="w-full px-4 py-3 bg-surface border border-border rounded-xl text-white text-sm focus:outline-none focus:border-primary resize-none"
-                                        />
-
-                                        {commentAttachment && (
-                                            <div className="flex items-center gap-2 p-2 bg-primary/10 border border-primary/30 rounded-lg mt-2">
-                                                <Paperclip className="w-4 h-4 text-primary" />
-                                                <span className="text-xs text-white flex-1 truncate">{commentAttachment.name}</span>
-                                                <button
-                                                    onClick={() => setCommentAttachment(null)}
-                                                    className="p-1 hover:bg-surface rounded text-text-muted hover:text-red-400"
-                                                >
-                                                    <X className="w-3 h-3" />
-                                                </button>
-                                            </div>
-                                        )}
-
-                                        <div className="flex justify-between items-center mt-2">
-                                            <p className="text-xs text-text-muted">Markdown formatting supported</p>
-                                            <button
-                                                onClick={handleSubmitComment}
-                                                disabled={(!newComment.trim() && !commentAttachment) || isUploadingComment}
-                                                className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
-                                            >
-                                                {isUploadingComment ? (
-                                                    <Loader2 className="w-4 h-4 animate-spin" />
-                                                ) : (
-                                                    <Send className="w-4 h-4" />
-                                                )}
-                                                Send
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Comments List */}
-                                {comments.length > 0 ? (
-                                    <div className="space-y-4">
-                                        {comments.map((comment) => {
-                                            const isOwner = comment.user_id == currentUser?.id;
-                                            const isEditing = editingCommentId === comment.id;
-
-                                            return (
-                                                <div key={comment.id} className="flex gap-3 group">
-                                                    <div className="w-10 h-10 rounded-full bg-surface flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
-                                                        {getInitials(comment.author_name || comment.user_name || 'User')}
-                                                    </div>
-                                                    <div className="flex-1">
-                                                        <div className="flex items-center gap-2 mb-1">
-                                                            <span className="text-white text-sm font-medium">{comment.author_name || comment.user_name || 'User'}</span>
-                                                            <span className="text-text-muted text-xs">{getTimeAgo(comment.created_at)}</span>
-                                                            {isOwner && !isEditing && (
-                                                                <div className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                                                                    <button
-                                                                        onClick={() => {
-                                                                            setEditingCommentId(comment.id);
-                                                                            setEditCommentContent(comment.content);
-                                                                            if (comment.attachment_name && comment.attachment_path) {
-                                                                                setEditCommentExistingAttachment({
-                                                                                    name: comment.attachment_name,
-                                                                                    path: comment.attachment_path
-                                                                                });
-                                                                            }
-                                                                        }}
-                                                                        className="p-1 hover:bg-surface rounded text-text-muted hover:text-white"
-                                                                        title="Edit"
-                                                                    >
-                                                                        <Edit3 className="w-3 h-3" />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => setDeleteConfirm({
-                                                                            show: true,
-                                                                            type: 'comment',
-                                                                            id: comment.id,
-                                                                            title: 'Delete Comment'
-                                                                        })}
-                                                                        className="p-1 hover:bg-surface rounded text-text-muted hover:text-red-400"
-                                                                        title="Delete"
-                                                                    >
-                                                                        <Trash2 className="w-3 h-3" />
-                                                                    </button>
-                                                                </div>
-                                                            )}
-                                                        </div>
-
-                                                        {isEditing ? (
-                                                            <div className="space-y-2">
-                                                                {/* Edit Toolbar */}
-                                                                <div className="flex items-center gap-1 p-2 bg-surface/50 rounded-lg border border-border">
-                                                                    <button
-                                                                        onClick={() => insertEditFormat('**', '**')}
-                                                                        className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                                        title="Bold"
-                                                                    >
-                                                                        <Bold className="w-4 h-4" />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => insertEditFormat('_', '_')}
-                                                                        className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                                        title="Italic"
-                                                                    >
-                                                                        <Italic className="w-4 h-4" />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => insertEditFormat('[', '](url)')}
-                                                                        className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                                        title="Link"
-                                                                    >
-                                                                        <Link className="w-4 h-4" />
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => insertEditFormat('\n- ', '')}
-                                                                        className="p-1.5 hover:bg-surface rounded text-text-muted hover:text-white transition-colors"
-                                                                        title="List"
-                                                                    >
-                                                                        <List className="w-4 h-4" />
-                                                                    </button>
-                                                                    <div className="ml-auto flex items-center gap-2">
-                                                                        <input
-                                                                            type="file"
-                                                                            ref={editCommentFileRef}
-                                                                            onChange={(e) => {
-                                                                                const file = e.target.files?.[0];
-                                                                                if (file) {
-                                                                                    setEditCommentAttachment(file);
-                                                                                    setEditCommentExistingAttachment(null);
-                                                                                }
-                                                                            }}
-                                                                            className="hidden"
-                                                                        />
-                                                                        <button
-                                                                            onClick={() => editCommentFileRef.current?.click()}
-                                                                            className="flex items-center gap-1 px-2 py-1 text-xs text-primary hover:bg-primary/10 rounded transition-colors"
-                                                                        >
-                                                                            <Paperclip className="w-3 h-3" />
-                                                                            Attach
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-
-                                                                <MentionTextarea
-                                                                    ref={editCommentTextRef}
-                                                                    value={editCommentContent}
-                                                                    onChange={(val) => setEditCommentContent(val)}
-                                                                    users={users}
-                                                                    rows={3}
-                                                                    placeholder="Write a comment... (use @mention, **bold**, _italic_)"
-                                                                    className="w-full px-4 py-3 bg-surface border border-border rounded-xl text-white text-sm focus:outline-none focus:border-primary resize-none"
-                                                                />
-
-                                                                {/* New attachment preview */}
-                                                                {editCommentAttachment && (
-                                                                    <div className="flex items-center gap-2 p-2 bg-primary/10 border border-primary/30 rounded-lg">
-                                                                        <Paperclip className="w-4 h-4 text-primary" />
-                                                                        <span className="text-xs text-white flex-1 truncate">{editCommentAttachment.name}</span>
-                                                                        <button
-                                                                            onClick={() => setEditCommentAttachment(null)}
-                                                                            className="p-1 hover:bg-surface rounded text-text-muted hover:text-red-400"
-                                                                        >
-                                                                            <X className="w-3 h-3" />
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-
-                                                                {/* Existing attachment preview */}
-                                                                {editCommentExistingAttachment && !editCommentAttachment && (
-                                                                    <div className="flex items-center gap-2 p-2 bg-surface/50 rounded-lg">
-                                                                        <Paperclip className="w-4 h-4 text-text-muted" />
-                                                                        <span className="text-xs text-white flex-1 truncate">{editCommentExistingAttachment.name}</span>
-                                                                        <button
-                                                                            onClick={() => setEditCommentExistingAttachment(null)}
-                                                                            className="p-1 hover:bg-surface rounded text-text-muted hover:text-red-400"
-                                                                            title="Remove attachment"
-                                                                        >
-                                                                            <X className="w-3 h-3" />
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-
-                                                                <div className="flex justify-end gap-2">
-                                                                    <button
-                                                                        onClick={() => {
-                                                                            setEditingCommentId(null);
-                                                                            setEditCommentContent('');
-                                                                            setEditCommentAttachment(null);
-                                                                            setEditCommentExistingAttachment(null);
-                                                                        }}
-                                                                        className="px-3 py-1.5 text-sm text-text-muted hover:text-white"
-                                                                    >
-                                                                        Cancel
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => handleUpdateComment(comment.id)}
-                                                                        disabled={(!editCommentContent.trim() && !editCommentAttachment && !editCommentExistingAttachment) || isUploadingComment}
-                                                                        className="px-4 py-1.5 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
-                                                                    >
-                                                                        {isUploadingComment ? (
-                                                                            <Loader2 className="w-3 h-3 animate-spin" />
-                                                                        ) : (
-                                                                            <Check className="w-3 h-3" />
-                                                                        )}
-                                                                        Save
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <div
-                                                                    className="text-white text-sm bg-surface/50 px-4 py-3 rounded-xl"
-                                                                    dangerouslySetInnerHTML={{ __html: formatMarkdown(comment.content) }}
-                                                                />
-                                                                {comment.attachment_name && comment.attachment_path && (
-                                                                    <a
-                                                                        href={`${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/${comment.attachment_path}`}
-                                                                        target="_blank"
-                                                                        rel="noopener noreferrer"
-                                                                        className="inline-flex items-center gap-2 mt-2 px-3 py-1.5 bg-surface hover:bg-surface-light rounded-lg text-xs text-white transition-colors"
-                                                                    >
-                                                                        <Paperclip className="w-3 h-3" />
-                                                                        {comment.attachment_name}
-                                                                    </a>
-                                                                )}
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <div className="text-center py-8">
-                                        <MessageSquare className="w-12 h-12 text-text-muted mx-auto mb-3 opacity-50" />
-                                        <p className="text-text-muted">No comments yet</p>
-                                        <p className="text-text-muted text-sm">Be the first to comment</p>
-                                    </div>
-                                )}
-                            </div>
+                            <TaskComments
+                                task={task}
+                                currentUser={currentUser}
+                                users={users}
+                                comments={comments}
+                                newComment={newComment}
+                                setNewComment={setNewComment}
+                                commentAttachment={commentAttachment}
+                                setCommentAttachment={setCommentAttachment}
+                                isUploadingComment={isUploadingComment}
+                                editingCommentId={editingCommentId}
+                                setEditingCommentId={setEditingCommentId}
+                                editCommentContent={editCommentContent}
+                                setEditCommentContent={setEditCommentContent}
+                                editCommentAttachment={editCommentAttachment}
+                                setEditCommentAttachment={setEditCommentAttachment}
+                                editCommentExistingAttachment={editCommentExistingAttachment}
+                                setEditCommentExistingAttachment={setEditCommentExistingAttachment}
+                                insertFormat={insertFormat}
+                                insertEditFormat={insertEditFormat}
+                                handleSubmitComment={handleSubmitComment}
+                                handleUpdateComment={handleUpdateComment}
+                                setDeleteConfirm={setDeleteConfirm}
+                                commentFileRef={commentFileRef}
+                                commentTextRef={commentTextRef}
+                                editCommentFileRef={editCommentFileRef}
+                                editCommentTextRef={editCommentTextRef}
+                            />
                         )}
 
                         {/* Activity Tab Content */}
@@ -1181,163 +439,30 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
 
                     {/* Sidebar Actions */}
                     {activeTab === 'details' && (
-                        <div className="lg:w-56 p-6 lg:border-l border-border space-y-4">
-                            <div>
-                                <p className="text-xs text-text-muted font-medium mb-3">ADD TO CARD</p>
-                                <div className="space-y-2">
-                                    <button
-                                        onClick={() => setShowAddChecklist(true)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                    >
-                                        <CheckSquare className="w-4 h-4" />
-                                        Checklist
-                                    </button>
-                                    <button
-                                        onClick={() => setIsEditing(true)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                    >
-                                        <Calendar className="w-4 h-4" />
-                                        Due Date
-                                    </button>
-                                    <button
-                                        onClick={() => setIsEditing(true)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                    >
-                                        <User className="w-4 h-4" />
-                                        Assignee
-                                    </button>
-                                    {task && (
-                                        <button
-                                            onClick={() => fileInputRef.current?.click()}
-                                            disabled={isUploading}
-                                            className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                        >
-                                            <Paperclip className="w-4 h-4" />
-                                            Attachment
-                                        </button>
-                                    )}
-                                    {task && (
-                                        <div className="relative">
-                                            <button
-                                                onClick={() => setShowLabels(!showLabels)}
-                                                className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                            >
-                                                <Tag className="w-4 h-4" />
-                                                Labels
-                                            </button>
-                                            {showLabels && (
-                                                <div className="absolute right-0 top-full mt-2 z-50">
-                                                    <LabelsManager
-                                                        boardId={boardId}
-                                                        taskId={task.id}
-                                                        taskLabels={task.labels || []}
-                                                        onClose={() => setShowLabels(false)}
-                                                    />
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                    {task && (
-                                        <div className="relative">
-                                            <button
-                                                onClick={() => setShowDependencies(!showDependencies)}
-                                                className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors"
-                                            >
-                                                <Link2 className="w-4 h-4" />
-                                                Dependencies
-                                            </button>
-                                            {showDependencies && (
-                                                <div className="absolute right-0 top-full mt-2 z-50">
-                                                    <TaskDependencies
-                                                        taskId={task.id}
-                                                        boardId={boardId}
-                                                        onClose={() => setShowDependencies(false)}
-                                                    />
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Watch & Vote */}
-                            {task && (
-                                <div>
-                                    <p className="text-xs text-text-muted font-medium mb-3">ENGAGEMENT</p>
-                                    <div className="flex gap-2">
-                                        <WatchButton taskId={task.id} className="flex-1" />
-                                        <VoteButton taskId={task.id} className="flex-1" />
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Checklist Progress */}
-                            {totalItems > 0 && (
-                                <div>
-                                    <p className="text-xs text-text-muted font-medium mb-2">PROGRESS</p>
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <div className="flex-1 h-2 bg-surface rounded-full overflow-hidden">
-                                            <div
-                                                className="h-full bg-green-500 rounded-full transition-all"
-                                                style={{ width: `${checklistProgress}%` }}
-                                            />
-                                        </div>
-                                        <span className="text-xs text-white">{checklistProgress}%</span>
-                                    </div>
-                                    <p className="text-xs text-text-muted">{completedItems}/{totalItems} items</p>
-                                </div>
-                            )}
-
-                            {/* Actions */}
-                            {isEditing && (
-                                <div className="pt-4 border-t border-border space-y-2">
-                                    <button
-                                        onClick={handleSubmit}
-                                        disabled={createTaskMutation.isPending || updateTaskMutation.isPending}
-                                        className="w-full px-4 py-2 gradient-primary text-white rounded-lg text-sm font-medium disabled:opacity-50 flex items-center justify-center gap-2"
-                                    >
-                                        {(createTaskMutation.isPending || updateTaskMutation.isPending) && (
-                                            <Loader2 className="w-4 h-4 animate-spin" />
-                                        )}
-                                        {task ? 'Simpan' : 'Buat Task'}
-                                    </button>
-                                    {task && (
-                                        <button
-                                            onClick={() => setIsEditing(false)}
-                                            className="w-full px-4 py-2 bg-surface text-white rounded-lg text-sm"
-                                        >
-                                            Batal
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-
-                            {task && canEdit && !isEditing && (
-                                <div className="pt-4 border-t border-border">
-                                    <p className="text-xs text-text-muted font-medium mb-3">ACTIONS</p>
-                                    <button
-                                        onClick={() => setIsEditing(true)}
-                                        className="w-full flex items-center gap-2 px-3 py-2 bg-surface hover:bg-surface-light rounded-lg text-white text-sm transition-colors mb-2"
-                                    >
-                                        Edit Card
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            setDeleteConfirm({
-                                                show: true,
-                                                type: 'task',
-                                                id: task.id,
-                                                title: 'Delete Task'
-                                            });
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 rounded-lg text-red-400 text-sm transition-colors"
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                        Delete
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+                        <TaskSidebar
+                            task={task}
+                            boardId={boardId}
+                            showAddChecklist={showAddChecklist}
+                            setShowAddChecklist={setShowAddChecklist}
+                            setIsEditing={setIsEditing}
+                            dueDateRef={dueDateRef}
+                            assigneeRef={assigneeRef}
+                            fileInputRef={fileInputRef}
+                            isUploading={isUploading}
+                            showLabels={showLabels}
+                            setShowLabels={setShowLabels}
+                            showDependencies={showDependencies}
+                            setShowDependencies={setShowDependencies}
+                            totalItems={totalItems}
+                            completedItems={completedItems}
+                            checklistProgress={checklistProgress}
+                            isEditingState={isEditing}
+                            handleSubmit={handleSubmit}
+                            createTaskMutation={createTaskMutation}
+                            updateTaskMutation={updateTaskMutation}
+                            canEdit={canEdit}
+                            setDeleteConfirm={setDeleteConfirm}
+                        />
                     )}
                 </div>
             </div>
@@ -1397,227 +522,6 @@ export default function TaskModal({ task, columnId, boardId, currentUser, onClos
                 confirmText="Delete"
                 variant="danger"
             />
-        </div>
-    );
-}
-
-function ChecklistSection({ checklist, onToggleItem, onDeleteItem, onDeleteChecklist, onAddItem, onUpdateChecklist, onUpdateItem, newItemContent, setNewItemContent }) {
-    const [showAddItem, setShowAddItem] = useState(false);
-    const [editingTitle, setEditingTitle] = useState(false);
-    const [titleValue, setTitleValue] = useState(checklist.title);
-    const [editingItemId, setEditingItemId] = useState(null);
-    const [editItemContent, setEditItemContent] = useState('');
-
-    const progress = checklist.total_items > 0
-        ? Math.round((checklist.completed_items / checklist.total_items) * 100)
-        : 0;
-
-    const handleAddItem = () => {
-        if (newItemContent.trim()) {
-            onAddItem(newItemContent);
-            setNewItemContent('');
-            setShowAddItem(false);
-        }
-    };
-
-    const handleSaveTitle = () => {
-        if (titleValue.trim() && titleValue !== checklist.title) {
-            onUpdateChecklist(titleValue.trim());
-        }
-        setEditingTitle(false);
-    };
-
-    const handleStartEditItem = (item) => {
-        setEditingItemId(item.id);
-        setEditItemContent(item.content);
-    };
-
-    const handleSaveItem = (itemId) => {
-        if (editItemContent.trim()) {
-            onUpdateItem(itemId, { content: editItemContent.trim() });
-        }
-        setEditingItemId(null);
-        setEditItemContent('');
-    };
-
-    const handleProgressChange = (itemId, newProgress) => {
-        onUpdateItem(itemId, { progress: newProgress });
-    };
-
-    return (
-        <div className="bg-surface/30 rounded-xl p-4">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2 flex-1">
-                    <CheckSquare className="w-4 h-4 text-text-muted" />
-                    {editingTitle ? (
-                        <input
-                            type="text"
-                            value={titleValue}
-                            onChange={(e) => setTitleValue(e.target.value)}
-                            onBlur={handleSaveTitle}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleSaveTitle();
-                                if (e.key === 'Escape') {
-                                    setTitleValue(checklist.title);
-                                    setEditingTitle(false);
-                                }
-                            }}
-                            className="flex-1 px-2 py-1 bg-surface border border-primary rounded text-white text-sm focus:outline-none"
-                            autoFocus
-                        />
-                    ) : (
-                        <h4
-                            className="font-medium text-white cursor-pointer hover:text-primary transition-colors"
-                            onClick={() => setEditingTitle(true)}
-                            title="Click to edit"
-                        >
-                            {checklist.title}
-                        </h4>
-                    )}
-                </div>
-                <button
-                    onClick={onDeleteChecklist}
-                    className="text-text-muted hover:text-red-400 text-xs"
-                >
-                    Delete
-                </button>
-            </div>
-
-            {/* Progress */}
-            {checklist.total_items > 0 && (
-                <div className="flex items-center gap-2 mb-3">
-                    <span className="text-xs text-text-muted w-8">{progress}%</span>
-                    <div className="flex-1 h-2 bg-surface rounded-full overflow-hidden">
-                        <div
-                            className={cn(
-                                "h-full rounded-full transition-all",
-                                progress === 100 ? "bg-green-500" : "bg-primary"
-                            )}
-                            style={{ width: `${progress}%` }}
-                        />
-                    </div>
-                </div>
-            )}
-
-            {/* Items */}
-            <div className="space-y-2 mb-3">
-                {checklist.items?.map((item) => {
-                    const isCompleted = item.is_completed === true || item.is_completed === 1 || item.is_completed === '1';
-                    const itemProgress = parseInt(item.progress) || 0;
-
-                    return (
-                        <div key={item.id} className="group bg-surface/50 rounded-lg p-2">
-                            <div className="flex items-center gap-2">
-                                <button
-                                    onClick={() => onToggleItem(item.id)}
-                                    className={cn(
-                                        "w-4 h-4 rounded border flex items-center justify-center transition-colors flex-shrink-0",
-                                        isCompleted
-                                            ? "bg-green-500 border-green-500"
-                                            : "border-border hover:border-primary"
-                                    )}
-                                >
-                                    {isCompleted && <Check className="w-3 h-3 text-white" />}
-                                </button>
-
-                                {editingItemId === item.id ? (
-                                    <input
-                                        type="text"
-                                        value={editItemContent}
-                                        onChange={(e) => setEditItemContent(e.target.value)}
-                                        onBlur={() => handleSaveItem(item.id)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') handleSaveItem(item.id);
-                                            if (e.key === 'Escape') {
-                                                setEditingItemId(null);
-                                                setEditItemContent('');
-                                            }
-                                        }}
-                                        className="flex-1 px-2 py-1 bg-background border border-primary rounded text-white text-sm focus:outline-none"
-                                        autoFocus
-                                    />
-                                ) : (
-                                    <span
-                                        className={cn(
-                                            "flex-1 text-sm cursor-pointer hover:text-primary transition-colors",
-                                            isCompleted ? "text-text-muted line-through" : "text-white"
-                                        )}
-                                        onClick={() => handleStartEditItem(item)}
-                                        title="Click to edit"
-                                    >
-                                        {item.content}
-                                    </span>
-                                )}
-
-                                <button
-                                    onClick={() => onDeleteItem(item.id)}
-                                    className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 transition-opacity"
-                                >
-                                    <Trash2 className="w-3 h-3" />
-                                </button>
-                            </div>
-
-                            {/* Progress Slider */}
-                            <div className="flex items-center gap-2 mt-2 pl-6">
-                                <input
-                                    type="range"
-                                    min="0"
-                                    max="100"
-                                    step="10"
-                                    value={itemProgress}
-                                    onChange={(e) => handleProgressChange(item.id, parseInt(e.target.value))}
-                                    className="flex-1 h-1.5 bg-surface rounded-full appearance-none cursor-pointer accent-primary"
-                                    style={{
-                                        background: `linear-gradient(to right, ${itemProgress >= 100 ? '#22c55e' : '#6366f1'} ${itemProgress}%, #1e1e2e ${itemProgress}%)`
-                                    }}
-                                />
-                                <span className={cn(
-                                    "text-xs w-10 text-right font-medium",
-                                    itemProgress >= 100 ? "text-green-400" : "text-text-muted"
-                                )}>
-                                    {itemProgress}%
-                                </span>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-
-            {/* Add Item */}
-            {showAddItem ? (
-                <div className="flex gap-2">
-                    <input
-                        type="text"
-                        value={newItemContent}
-                        onChange={(e) => setNewItemContent(e.target.value)}
-                        onKeyPress={(e) => e.key === 'Enter' && handleAddItem()}
-                        placeholder="Tambah item..."
-                        className="flex-1 px-3 py-2 bg-surface border border-border rounded-lg text-white text-sm focus:outline-none focus:border-primary"
-                        autoFocus
-                    />
-                    <button
-                        onClick={handleAddItem}
-                        className="px-3 py-2 bg-primary text-white rounded-lg text-sm"
-                    >
-                        Add
-                    </button>
-                    <button
-                        onClick={() => { setShowAddItem(false); setNewItemContent(''); }}
-                        className="px-3 py-2 text-text-muted text-sm"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
-                </div>
-            ) : (
-                <button
-                    onClick={() => setShowAddItem(true)}
-                    className="flex items-center gap-1 text-text-muted hover:text-white text-sm py-1"
-                >
-                    <Plus className="w-3 h-3" />
-                    Add an item
-                </button>
-            )}
         </div>
     );
 }

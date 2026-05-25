@@ -1,19 +1,45 @@
+/* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authApi } from '../lib/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        // Check for existing token on mount
+    const [user, setUser] = useState(() => {
         const token = localStorage.getItem('access_token');
         const storedUser = localStorage.getItem('user');
-
         if (token && storedUser) {
-            setUser(JSON.parse(storedUser));
+            try {
+                return JSON.parse(storedUser);
+            } catch {
+                localStorage.removeItem('access_token');
+                localStorage.removeItem('refresh_token');
+                localStorage.removeItem('user');
+            }
+        }
+        return null;
+    });
+    const [loading, setLoading] = useState(() => {
+        const token = localStorage.getItem('access_token');
+        return !!token;
+    });
+
+    const logout = async () => {
+        // Call logout API to clear server session
+        try {
+            await authApi.logout();
+        } catch {
+            // Ignore errors on logout
+        }
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('refresh_token');
+        localStorage.removeItem('user');
+        setUser(null);
+    };
+
+    useEffect(() => {
+        const token = localStorage.getItem('access_token');
+        if (token) {
             // Verify token is still valid
             authApi.me()
                 .then((res) => {
@@ -26,8 +52,6 @@ export function AuthProvider({ children }) {
                 .finally(() => {
                     setLoading(false);
                 });
-        } else {
-            setLoading(false);
         }
     }, []);
 
@@ -55,18 +79,6 @@ export function AuthProvider({ children }) {
         return user;
     };
 
-    const logout = async () => {
-        // Call logout API to clear server session
-        try {
-            await authApi.logout();
-        } catch (e) {
-            // Ignore errors on logout
-        }
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
-        setUser(null);
-    };
 
     const updateUser = (updatedUser) => {
         localStorage.setItem('user', JSON.stringify(updatedUser));

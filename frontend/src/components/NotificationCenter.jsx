@@ -46,15 +46,30 @@ export default function NotificationCenter({ onClose }) {
     });
 
     const allNotifications = notifData?.data?.data?.notifications || [];
-    const unreadCount = notifData?.data?.data?.unread_count || 0;
-    const readCount = allNotifications.length - unreadCount;
+
+    // Filter by preference settings (LocalStorage)
+    const taskAssignedAllowed = localStorage.getItem('notif_task_assigned') !== 'false';
+    const mentionsAllowed = localStorage.getItem('notif_mentions') !== 'false';
+    const commentsAllowed = localStorage.getItem('notif_comments') !== 'false';
+    const dueDateAllowed = localStorage.getItem('notif_due_date') !== 'false';
+
+    const preferredNotifications = allNotifications.filter(n => {
+        if (n.type === 'assign' && !taskAssignedAllowed) return false;
+        if (n.type === 'mention' && !mentionsAllowed) return false;
+        if (n.type === 'comment' && !commentsAllowed) return false;
+        if ((n.type === 'due_soon' || n.type === 'overdue') && !dueDateAllowed) return false;
+        return true;
+    });
+
+    const unreadCount = preferredNotifications.filter(n => !n.is_read).length;
+    const readCount = preferredNotifications.length - unreadCount;
 
     // Filter by read status
     const notifications = filter === 'unread'
-        ? allNotifications.filter(n => !n.is_read)
+        ? preferredNotifications.filter(n => !n.is_read)
         : filter === 'read'
-            ? allNotifications.filter(n => n.is_read)
-            : allNotifications;
+            ? preferredNotifications.filter(n => n.is_read)
+            : preferredNotifications;
 
     // Filter by type
     const filteredNotifications = typeFilter === 'all'

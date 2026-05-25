@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost/project-gemini/tello-dna/backend';
 
 const api = axios.create({
     baseURL: API_URL,
@@ -45,7 +45,7 @@ api.interceptors.response.use(
                     originalRequest.headers.Authorization = `Bearer ${access_token}`;
                     return api(originalRequest);
                 }
-            } catch (refreshError) {
+            } catch {
                 // Refresh failed, clear tokens and redirect to login
                 localStorage.removeItem('access_token');
                 localStorage.removeItem('refresh_token');
@@ -235,4 +235,18 @@ export const labelsApi = {
     getByTask: (taskId) => api.get('/api/labels/task.php', { params: { task_id: taskId } }),
     addToTask: (taskId, labelId) => api.post('/api/labels/task.php', { task_id: taskId, label_id: labelId }),
     removeFromTask: (taskId, labelId) => api.delete(`/api/labels/task.php?task_id=${taskId}&label_id=${labelId}`),
+};
+
+// Reports & Workload API
+export const reportsApi = {
+    getStats: (projectId) => api.get('/api/reports/stats.php', { params: projectId ? { project_id: projectId } : {} }),
+};
+
+export const workloadApi = {
+    getWorkload: (userId, projectId) => {
+        const params = {};
+        if (userId) params.user_id = userId;
+        if (projectId) params.project_id = projectId;
+        return api.get('/api/users/workload.php', { params });
+    },
 };

@@ -243,7 +243,10 @@ function UserModal({ user, onClose }) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div 
+            onClick={(e) => e.target === e.currentTarget && onClose()}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        >
             <div className="glass rounded-2xl w-full max-w-md animate-fadeIn max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between p-6 border-b border-border sticky top-0 glass">
                     <h2 className="text-lg font-bold text-white">

@@ -6,7 +6,6 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 import { tasksApi, projectsApi } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
 import {
     Calendar as CalendarIcon,
     ChevronLeft,
@@ -23,7 +22,6 @@ import { cn, getSeverityColor, getInitials, formatDate } from '../lib/utils';
 export default function Calendar() {
     const queryClient = useQueryClient();
     const calendarRef = useRef(null);
-    const { user } = useAuth();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [dateRange, setDateRange] = useState(() => {
         const now = new Date();
@@ -47,7 +45,7 @@ export default function Calendar() {
     const projects = projectsData?.data?.data || [];
 
     // Fetch calendar events - use dateRange (synced from FullCalendar) as query key
-    const { data: eventsData, isLoading, isFetching } = useQuery({
+    const { data: eventsData, isFetching } = useQuery({
         queryKey: ['calendar-events', dateRange.start, dateRange.end, selectedProject, myTasksOnly, viewMode],
         queryFn: () => {
             const params = new URLSearchParams({
@@ -287,7 +285,10 @@ export default function Calendar() {
 
 function EventDetailModal({ event, onClose }) {
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div 
+            onClick={(e) => e.target === e.currentTarget && onClose()}
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        >
             <div className="glass rounded-2xl w-full max-w-md animate-fadeIn max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between p-6 border-b border-border">
                     <h2 className="text-lg font-bold text-white">Detail Task</h2>

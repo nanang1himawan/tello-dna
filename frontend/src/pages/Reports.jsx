@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { projectsApi } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { projectsApi, reportsApi } from '../lib/api';
 import {
     PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
@@ -15,8 +14,6 @@ import {
     AlertTriangle
 } from 'lucide-react';
 import { cn } from '../lib/utils';
-
-const API_BASE = `${import.meta.env.VITE_API_URL || 'http://localhost:8080/project-gemini/project-03/backend'}/api`;
 
 const TYPE_COLORS = {
     epic: '#a855f7',
@@ -33,8 +30,59 @@ const SEVERITY_COLORS = {
 
 const CHART_COLORS = ['#8b5cf6', '#3b82f6', '#22c55e', '#f59e0b', '#ef4444', '#ec4899', '#14b8a6'];
 
+const CustomStatusTooltip = ({ active, payload }) => {
+    if (active && payload && payload.length) {
+        const item = payload[0];
+        return (
+            <div className="glass border border-white/10 rounded-xl p-3 shadow-2xl backdrop-blur-md">
+                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-1">{item.name}</p>
+                <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.payload?.color || item.color }} />
+                    <p className="text-sm font-bold text-white">
+                        {item.value} <span className="text-xs text-text-muted font-normal">Tasks</span>
+                    </p>
+                </div>
+            </div>
+        );
+    }
+    return null;
+};
+
+const CustomTypeTooltip = ({ active, payload, label }) => {
+    if (active && payload && payload.length) {
+        return (
+            <div className="glass border border-white/10 rounded-xl p-3 shadow-2xl backdrop-blur-md">
+                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-1">{label}</p>
+                <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: TYPE_COLORS[label] || '#3b82f6' }} />
+                    <p className="text-sm font-bold text-white">
+                        {payload[0].value} <span className="text-xs text-text-muted font-normal">Tasks</span>
+                    </p>
+                </div>
+            </div>
+        );
+    }
+    return null;
+};
+
+const CustomSeverityTooltip = ({ active, payload, label }) => {
+    if (active && payload && payload.length) {
+        return (
+            <div className="glass border border-white/10 rounded-xl p-3 shadow-2xl backdrop-blur-md">
+                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-1">{label}</p>
+                <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: SEVERITY_COLORS[label] || '#3b82f6' }} />
+                    <p className="text-sm font-bold text-white">
+                        {payload[0].value} <span className="text-xs text-text-muted font-normal">Tasks</span>
+                    </p>
+                </div>
+            </div>
+        );
+    }
+    return null;
+};
+
 export default function Reports() {
-    const { user } = useAuth();
     const [selectedProject, setSelectedProject] = useState('');
 
     // Fetch projects for filter
@@ -47,14 +95,7 @@ export default function Reports() {
     // Fetch reports data
     const { data: reportsData, isLoading } = useQuery({
         queryKey: ['reports', selectedProject],
-        queryFn: () => {
-            const params = new URLSearchParams();
-            if (selectedProject) params.append('project_id', selectedProject);
-
-            return fetch(`${API_BASE}/reports/stats.php?${params}`, {
-                headers: { Authorization: `Bearer ${localStorage.getItem('access_token')}` }
-            }).then(res => res.json());
-        },
+        queryFn: () => reportsApi.getStats(selectedProject).then(res => res.data),
     });
     const data = reportsData?.data || {};
 
@@ -123,7 +164,13 @@ export default function Reports() {
                         <Clock className="w-5 h-5 text-amber-400" />
                     </div>
                     <p className="text-3xl font-bold text-amber-400">
-                        {(totals.total_tasks || 0) - (totals.completed_tasks || 0) - (totals.overdue_tasks || 0)}
+                        {data.by_status?.reduce((acc, curr) => {
+                            const name = curr.status.toLowerCase();
+                            if (['in progress', 'sedang dikerjakan', 'progress', 'wip', 'doing'].some(kw => name.includes(kw))) {
+                                return acc + parseInt(curr.count || 0);
+                            }
+                            return acc;
+                        }, 0) || 0}
                     </p>
                 </div>
 
@@ -157,10 +204,7 @@ export default function Reports() {
                                         <Cell key={`cell-${index}`} fill={entry.color || CHART_COLORS[index % CHART_COLORS.length]} />
                                     ))}
                                 </Pie>
-                                <Tooltip
-                                    contentStyle={{ backgroundColor: '#1a1a2e', border: '1px solid #2a2a4a', borderRadius: '8px' }}
-                                    labelStyle={{ color: '#fff' }}
-                                />
+                                <Tooltip content={<CustomStatusTooltip />} />
                             </PieChart>
                         </ResponsiveContainer>
                     ) : (
@@ -178,8 +222,8 @@ export default function Reports() {
                                 <XAxis type="number" stroke="#6b7280" />
                                 <YAxis dataKey="type" type="category" stroke="#6b7280" width={60} />
                                 <Tooltip
-                                    contentStyle={{ backgroundColor: '#1a1a2e', border: '1px solid #2a2a4a', borderRadius: '8px' }}
-                                    labelStyle={{ color: '#fff' }}
+                                    content={<CustomTypeTooltip />}
+                                    cursor={{ fill: 'rgba(255, 255, 255, 0.03)', radius: [0, 8, 8, 0] }}
                                 />
                                 <Bar dataKey="count" radius={[0, 4, 4, 0]}>
                                     {data.by_type.map((entry, index) => (
@@ -203,8 +247,8 @@ export default function Reports() {
                                 <XAxis dataKey="severity" stroke="#6b7280" />
                                 <YAxis stroke="#6b7280" />
                                 <Tooltip
-                                    contentStyle={{ backgroundColor: '#1a1a2e', border: '1px solid #2a2a4a', borderRadius: '8px' }}
-                                    labelStyle={{ color: '#fff' }}
+                                    content={<CustomSeverityTooltip />}
+                                    cursor={{ fill: 'rgba(255, 255, 255, 0.03)', radius: [8, 8, 0, 0] }}
                                 />
                                 <Bar dataKey="count" radius={[4, 4, 0, 0]}>
                                     {data.by_severity.map((entry, index) => (
